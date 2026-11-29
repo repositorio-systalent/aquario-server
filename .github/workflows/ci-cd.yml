@@ -1,0 +1,78 @@
+name: CI/CD - Aquario Auto Server
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      executar_deploy:
+        description: "Confirmar deploy em producao (Ubuntu LAN)"
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+jobs:
+  ci-build-and-test:
+    name: CI - Lint, Pytest e Build Docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependencias
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Analise estatica (Ruff)
+        run: ruff check app tests
+
+      - name: Executar testes unitarios (Pytest)
+        run: pytest -v
+
+      - name: Validar build da imagem Docker
+        run: docker build -t aquario-server:ci-check .
+
+  cd-deploy-ubuntu:
+    name: CD - Deploy Servidor Local (Desabilitado no Push)
+    needs: ci-build-and-test
+    # Só executa se acionado manualmente via workflow_dispatch com executar_deploy == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.executar_deploy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy placeholder (configurar na Etapa 3)
+        run: echo "CD habilitado manualmente. Preparando deploy no servidor Ubuntu..."
+    
+  sync-google-drive:
+    name: Sincronizar Codigo com Google Drive
+    needs: ci-build-and-test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do codigo
+        uses: actions/checkout@v4
+
+      - name: Sincronizar codigo atualizado com Google Drive
+        uses: AnimMouse/setup-rclone@v1
+        with:
+          disable_base64: true
+          rclone_config: |
+            [gdrive]
+            type = drive
+            scope = drive
+            token = ${{ secrets.GOOGLE_DRIVE_CREDENTIALS }}
+          filename: "."
+          folderId: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+          name: "aquario-server"
+          overwrite: "true"

@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aquário Auto - Painel Remoto</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 16px; }
+    .container { max-width: 980px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.4rem; color: #38bdf8; }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid #334155; padding-bottom: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    .tab-btn.active { background: #0284c7; color: #fff; border-color: #0284c7; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 10px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .card h3 { margin: 0 0 8px; font-size: 0.9rem; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.03em; }
+    .val { font-size: 1.6rem; font-weight: 700; color: #f8fafc; }
+    .sub { font-size: 0.82rem; color: #94a3b8; margin-top: 4px; }
+    label { display: block; font-size: 0.8rem; color: #cbd5e1; margin-bottom: 4px; }
+    input, select { width: 100%; box-sizing: border-box; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 8px 10px; font-size: 0.9rem; }
+    input[type="checkbox"] { width: auto; transform: scale(1.2); margin-right: 8px; }
+    .check-row { display: flex; align-items: center; margin-top: 8px; font-weight: 600; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    button.action { border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; color: #fff; }
+    .btn-primary { background: #0284c7; }
+    .btn-success { background: #059669; }
+    .btn-warn { background: #d97706; }
+    .btn-danger { background: #dc2626; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .log-box { background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 12px; max-height: 260px; overflow-y: auto; font-family: monospace; font-size: 0.82rem; line-height: 1.45; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Aquário Auto — Painel Remoto</h1>
+      <div class="sub" id="lblSync">Carregando dados...</div>
+    </div>
+    <button class="action btn-primary" id="btnPoll" onclick="consultarEspAgora()">Consultar ESP32 Agora</button>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" onclick="abrirAba('aba-monitor', this)">Monitoramento & Operação</button>
+    <button class="tab-btn" onclick="abrirAba('aba-config', this)">Configurações Remotas</button>
+    <button class="tab-btn" onclick="abrirAba('aba-logs', this)">Histórico & Alertas</button>
+  </nav>
+
+  <!-- ABA 1: MONITORAMENTO -->
+  <section id="aba-monitor" class="tab-panel active">
+    <div class="grid">
+      <div class="card" style="margin-bottom:0">
+        <h3>Temperatura</h3>
+        <div class="val" id="valTemp">-- °C</div>
+        <div class="sub" id="subTermo">Aquecedor: -- | Cooler: --</div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <h3>Nível Aquário</h3>
+        <div class="val" id="valAq">-- mm</div>
+        <div class="sub" id="subEstado">Estado: --</div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <h3>Reservatório 20L</h3>
+        <div class="val" id="valRes">-- %</div>
+        <div class="sub" id="subResMm">Distância: -- mm</div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <h3>Agendamento TPA</h3>
+        <div class="val" style="font-size:1.1rem" id="valProxTpa">--</div>
+        <div class="sub" id="subUltTpa">Última: --</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Comandos Sob Demanda (via LAN)</h3>
+      <div class="actions">
+        <button class="action btn-success" onclick="enviarComando('api/tpa/start', 'Iniciar TPA manual agora?')">Iniciar TPA Manual</button>
+        <button class="action btn-warn" onclick="enviarComando('api/nivel/start', 'Validar e repor nível evaporado agora?')">Repor Nível Agora</button>
+        <button class="action btn-danger" onclick="enviarComando('api/tpa/abort', 'ABORTAR operação e desligar bombas agora?')">PARAR TUDO (Emergência)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 2: CONFIGURAÇÕES REMOTAS -->
+  <section id="aba-config" class="tab-panel">
+    <div class="card">
+      <h3>1. Agendamento e Parâmetros Hidráulicos da TPA</h3>
+      <div class="form-grid">
+        <div>
+          <label>Periodicidade</label>
+          <select id="cfgPeriodicidade">
+            <option value="1">1 vez ao dia</option>
+            <option value="2">2 vezes ao dia</option>
+          </select>
+        </div>
+        <div>
+          <label>Hora 1ª TPA</label>
+          <input type="time" id="cfgHora1" value="07:00" />
+        </div>
+        <div>
+          <label>Hora 2ª TPA (se 2x/dia)</label>
+          <input type="time" id="cfgHora2" value="21:00" />
+        </div>
+        <div>
+          <label>Aquário Cheio — Máx (mm)</label>
+          <input type="number" id="cfgAqMax" value="150" />
+        </div>
+        <div>
+          <label>Aquário Drenado — Mín (mm)</label>
+          <input type="number" id="cfgAqMin" value="175" />
+        </div>
+        <div>
+          <label>Reservatório Cheio — Máx (mm)</label>
+          <input type="number" id="cfgResMax" value="180" />
+        </div>
+        <div>
+          <label>Reservatório Vazio — Mín (mm)</label>
+          <input type="number" id="cfgResMin" value="680" />
+        </div>
+        <div>
+          <label>Volume Total Reservatório (L)</label>
+          <input type="number" step="0.5" id="cfgResVol" value="20" />
+        </div>
+        <div>
+          <label>Nível Crítico Reservatório (%)</label>
+          <input type="number" step="1" id="cfgResCrit" value="15" />
+        </div>
+        <div>
+          <label>Tempo Máx Drenagem (s)</label>
+          <input type="number" id="cfgTDreno" value="30" />
+        </div>
+        <div>
+          <label>Tempo Máx Enchimento (s)</label>
+          <input type="number" id="cfgTEnche" value="150" />
+        </div>
+        <div>
+          <label>Pausa Pós-Dreno / Sifão (s)</label>
+          <input type="number" id="cfgTPausa" value="30" />
+        </div>
+        <div>
+          <label>Estabilização Pós-Enchimento (s)</label>
+          <input type="number" id="cfgTEstab" value="20" />
+        </div>
+        <div>
+          <label>Tolerância Estabilização (mm)</label>
+          <input type="number" id="cfgTolEstab" value="2" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="action btn-primary" onclick="salvarConfigTpa()">Salvar Parâmetros de TPA no ESP32</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>2. Reposição Automática de Nível (Evaporação)</h3>
+      <label class="check-row"><input type="checkbox" id="cfgNivelAtivo" checked /> Ativar reposição automática diária</label>
+      <div class="form-grid">
+        <div>
+          <label>Horário Diário de Validação</label>
+          <input type="time" id="cfgNivelHora" value="15:00" />
+        </div>
+        <div>
+          <label>Queda Máxima Tolerável (mm)</label>
+          <input type="number" id="cfgNivelTol" value="3" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="action btn-primary" onclick="salvarConfigNivel()">Salvar Ajustes de Nível no ESP32</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>3. Controle Térmico (Aquecedor & Cooler)</h3>
+      <label class="check-row"><input type="checkbox" id="cfgTempAtivo" checked /> Ativar controle automático de temperatura</label>
+      <div class="form-grid">
+        <div>
+          <label>Liga Aquecedor (&le; °C)</label>
+          <input type="number" step="0.1" id="cfgMinLiga" value="24.8" />
+        </div>
+        <div>
+          <label>Desliga Aquecedor (&ge; °C)</label>
+          <input type="number" step="0.1" id="cfgMinDesliga" value="25.3" />
+        </div>
+        <div>
+          <label>Liga Cooler (&ge; °C)</label>
+          <input type="number" step="0.1" id="cfgMaxLiga" value="26.8" />
+        </div>
+        <div>
+          <label>Desliga Cooler (&le; °C)</label>
+          <input type="number" step="0.1" id="cfgMaxDesliga" value="26.2" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="action btn-primary" onclick="salvarConfigTemp()">Salvar Ajustes Térmicos no ESP32</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 3: LOGS -->
+  <section id="aba-logs" class="tab-panel">
+    <div class="card">
+      <h3>Histórico de TPAs (MySQL)</h3>
+      <div class="log-box" id="boxTpa">Sem registros.</div>
+    </div>
+    <div class="card">
+      <h3>Alertas & Eventos do Sistema (MySQL)</h3>
+      <div class="log-box" id="boxAlertas">Sem registros.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+let formularioPreenchido = false;
+
+function abrirAba(idAba, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(idAba).classList.add('active');
+  btn.classList.add('active');
+}
+
+function setInputSeLivre(id, valor) {
+  if (valor === undefined || valor === null) return;
+  const el = document.getElementById(id);
+  if (!el || document.activeElement === el) return;
+  if (el.type === 'checkbox') {
+    el.checked = Boolean(valor);
+  } else {
+    el.value = String(valor);
+  }
+}
+
+function preencherFormulariosDoSnapshot(raw) {
+  if (!raw) return;
+  const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+
+  setInputSeLivre('cfgPeriodicidade', p.tpa_periodicidade);
+  setInputSeLivre('cfgHora1', p.tpa_hora1);
+  setInputSeLivre('cfgHora2', p.tpa_hora2);
+  setInputSeLivre('cfgAqMax', p.aq_dist_max_mm);
+  setInputSeLivre('cfgAqMin', p.aq_dist_min_mm);
+  setInputSeLivre('cfgResMax', p.res_dist_max_mm);
+  setInputSeLivre('cfgResMin', p.res_dist_min_mm);
+  setInputSeLivre('cfgResVol', p.res_volume_total_l);
+  setInputSeLivre('cfgResCrit', p.res_percent_critico);
+  setInputSeLivre('cfgTDreno', p.tempo_max_drenagem_seg);
+  setInputSeLivre('cfgTEnche', p.tempo_max_enchimento_seg);
+  setInputSeLivre('cfgTPausa', p.tempo_pausa_pos_dreno_seg);
+  setInputSeLivre('cfgTEstab', p.tempo_estabilizacao_seg);
+  setInputSeLivre('cfgTolEstab', p.tolerancia_estabilizacao_mm);
+
+  setInputSeLivre('cfgNivelAtivo', p.nivel_auto_ativo);
+  setInputSeLivre('cfgNivelHora', p.nivel_hora_validacao);
+  setInputSeLivre('cfgNivelTol', p.nivel_min_toleravel_mm);
+
+  setInputSeLivre('cfgTempAtivo', p.temp_controle_ativo);
+  setInputSeLivre('cfgMinLiga', p.temp_min_liga);
+  setInputSeLivre('cfgMinDesliga', p.temp_min_desliga);
+  setInputSeLivre('cfgMaxLiga', p.temp_max_liga);
+  setInputSeLivre('cfgMaxDesliga', p.temp_max_desliga);
+}
+
+async function carregarDashboard() {
+  const res = await fetch('/api/dashboard');
+  if (!res.ok) return;
+  const data = await res.json();
+  const u = data.ultima_telemetria;
+
+  if (u) {
+    document.getElementById('lblSync').textContent = `Último registro MySQL: ${u.data_hora_esp || u.criado_em}`;
+    document.getElementById('valTemp').textContent = u.temperatura != null ? `${Number(u.temperatura).toFixed(1)} °C` : '-- °C';
+    document.getElementById('subTermo').textContent = `Aquecedor: ${u.aquecedor_ligado ? 'ON' : 'OFF'} | Cooler: ${u.cooler_ligado ? 'ON' : 'OFF'}`;
+    document.getElementById('valAq').textContent = u.aq_dist_mm != null ? `${u.aq_dist_mm} mm` : '-- mm';
+    document.getElementById('subEstado').textContent = `Estado: ${u.tpa_estado || 'OCIOSO'}`;
+    document.getElementById('valRes').textContent = u.res_percentual != null ? `${Number(u.res_percentual).toFixed(0)} %` : '-- %';
+    document.getElementById('subResMm').textContent = `Distância: ${u.res_dist_mm ?? '--'} mm`;
+    document.getElementById('valProxTpa').textContent = u.proxima_tpa || '--';
+    document.getElementById('subUltTpa').textContent = `Última: ${u.ultima_tpa || '--'}`;
+    preencherFormulariosDoSnapshot(u.payload_json);
+  }
+
+  document.getElementById('boxTpa').innerHTML = (data.historico_tpa || []).map(r => `<div>${r.detalhe}</div>`).join('') || 'Sem registros.';
+  document.getElementById('boxAlertas').innerHTML = (data.eventos_alertas || []).map(r => `<div>[${r.data_hora_esp || r.criado_em}] <b>${r.tipo}</b>: ${r.detalhe}</div>`).join('') || 'Sem registros.';
+}
+
+async function postJsonConfig(endpoint, payload) {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    alert(`Erro: ${data.detail || JSON.stringify(data)}`);
+    return;
+  }
+  alert('Configuração salva e aplicada no ESP32!');
+  await consultarEspAgora();
+}
+
+async function salvarConfigTpa() {
+  await postJsonConfig('/api/esp/config/tpa', {
+    periodicidade: Number(document.getElementById('cfgPeriodicidade').value),
+    hora1: document.getElementById('cfgHora1').value,
+    hora2: document.getElementById('cfgHora2').value,
+    aq_max: Number(document.getElementById('cfgAqMax').value),
+    aq_min: Number(document.getElementById('cfgAqMin').value),
+    res_max: Number(document.getElementById('cfgResMax').value),
+    res_min: Number(document.getElementById('cfgResMin').value),
+    res_vol: Number(document.getElementById('cfgResVol').value),
+    res_crit: Number(document.getElementById('cfgResCrit').value),
+    t_dreno: Number(document.getElementById('cfgTDreno').value),
+    t_enche: Number(document.getElementById('cfgTEnche').value),
+    t_pausa: Number(document.getElementById('cfgTPausa').value),
+    t_estab: Number(document.getElementById('cfgTEstab').value),
+    tol_estab: Number(document.getElementById('cfgTolEstab').value)
+  });
+}
+
+async function salvarConfigNivel() {
+  await postJsonConfig('/api/esp/config/nivel', {
+    ativo: document.getElementById('cfgNivelAtivo').checked,
+    hora: document.getElementById('cfgNivelHora').value,
+    tolerancia_mm: Number(document.getElementById('cfgNivelTol').value)
+  });
+}
+
+async function salvarConfigTemp() {
+  await postJsonConfig('/api/esp/config/temp', {
+    ativo: document.getElementById('cfgTempAtivo').checked,
+    min_liga: Number(document.getElementById('cfgMinLiga').value),
+    min_desliga: Number(document.getElementById('cfgMinDesliga').value),
+    max_liga: Number(document.getElementById('cfgMaxLiga').value),
+    max_desliga: Number(document.getElementById('cfgMaxDesliga').value)
+  });
+}
+
+async function consultarEspAgora() {
+  const btn = document.getElementById('btnPoll');
+  btn.disabled = true;
+  btn.textContent = 'Consultando ESP32...';
+  try {
+    const res = await fetch('/api/esp/poll', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) alert(data.detail || 'Erro ao consultar ESP32');
+    await carregarDashboard();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Consultar ESP32 Agora';
+  }
+}
+
+async function enviarComando(rota, confirmacao) {
+  if (!confirm(confirmacao)) return;
+  const res = await fetch(`/api/esp/comando/${rota}`, { method: 'POST' });
+  const data = await res.json();
+  alert(res.ok ? 'Comando executado com sucesso!' : (data.detail || 'Falha no comando'));
+  setTimeout(consultarEspAgora, 1000);
+}
+
+carregarDashboard();
+setInterval(carregarDashboard, 15000);
+</script>
+</body>
+</html>
