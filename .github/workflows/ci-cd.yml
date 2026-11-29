@@ -47,13 +47,12 @@ jobs:
   cd-deploy-ubuntu:
     name: CD - Deploy Servidor Local (Desabilitado no Push)
     needs: ci-build-and-test
-    # Só executa se acionado manualmente via workflow_dispatch com executar_deploy == 'true'
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.executar_deploy == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Deploy placeholder (configurar na Etapa 3)
         run: echo "CD habilitado manualmente. Preparando deploy no servidor Ubuntu..."
-    
+
   sync-google-drive:
     name: Sincronizar Codigo com Google Drive
     needs: ci-build-and-test
@@ -63,16 +62,26 @@ jobs:
       - name: Checkout do codigo
         uses: actions/checkout@v4
 
-      - name: Sincronizar codigo atualizado com Google Drive
+      - name: Configurar Rclone com Service Account
         uses: AnimMouse/setup-rclone@v1
         with:
-          disable_base64: true
           rclone_config: |
             [gdrive]
             type = drive
             scope = drive
-            token = ${{ secrets.GOOGLE_DRIVE_CREDENTIALS }}
-          filename: "."
-          folderId: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
-          name: "aquario-server"
-          overwrite: "true"
+            service_account_file = /tmp/gdrive-sa.json
+            root_folder_id = ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+
+      - name: Sincronizar arquivos para pasta aquario-server no Drive
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GOOGLE_DRIVE_CREDENTIALS }}
+        run: |
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive-sa.json
+          rclone sync . gdrive:aquario-server \
+            --exclude ".git/**" \
+            --exclude ".github/**" \
+            --exclude "__pycache__/**" \
+            --exclude ".pytest_cache/**" \
+            --exclude ".ruff_cache/**" \
+            --delete-excluded
+          rm -f /tmp/gdrive-sa.json
