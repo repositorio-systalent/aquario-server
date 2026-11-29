@@ -77,7 +77,12 @@ jobs:
         env:
           GDRIVE_SA_JSON: ${{ secrets.GOOGLE_DRIVE_CREDENTIALS }}
         run: |
-          printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive-sa.json
+          if printf '%s' "$GDRIVE_SA_JSON" | grep -q '^\s*{'; then
+            printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive-sa.json
+          else
+            printf '%s' "$GDRIVE_SA_JSON" | base64 -d > /tmp/gdrive-sa.json
+          fi
+
           rclone sync . gdrive:aquario-server \
             --exclude ".git/**" \
             --exclude ".github/**" \
