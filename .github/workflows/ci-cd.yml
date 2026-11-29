@@ -2,19 +2,22 @@ name: CI/CD - Aquario Auto Server
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches:
+      - main
+      - 'feat/**'
   pull_request:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       executar_deploy:
-        description: "Confirmar deploy em producao (Ubuntu LAN)"
+        description: 'Confirmar deploy em producao (Ubuntu LAN)'
         required: true
-        default: "false"
+        default: 'false'
         type: choice
         options:
-          - "false"
-          - "true"
+          - 'false'
+          - 'true'
 
 jobs:
   ci-build-and-test:
@@ -27,8 +30,8 @@ jobs:
       - name: Configurar Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-          cache: "pip"
+          python-version: '3.12'
+          cache: 'pip'
 
       - name: Instalar dependencias
         run: |
@@ -62,7 +65,7 @@ jobs:
       - name: Checkout do codigo
         uses: actions/checkout@v4
 
-      - name: Configurar Rclone com Service Account
+      - name: Sincronizar codigo atualizado com Google Drive
         uses: AnimMouse/setup-rclone@v1
         with:
           disable_base64: true
@@ -70,24 +73,15 @@ jobs:
             [gdrive]
             type = drive
             scope = drive
-            service_account_file = /tmp/gdrive-sa.json
-            root_folder_id = ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+            token = ${{ secrets.RCLONE_DRIVE_TOKEN }}
 
-      - name: Sincronizar arquivos para pasta aquario-server no Drive
-        env:
-          GDRIVE_SA_JSON: ${{ secrets.GOOGLE_DRIVE_CREDENTIALS }}
+      - name: Enviar arquivos para pasta do Drive
         run: |
-          if printf '%s' "$GDRIVE_SA_JSON" | grep -q '^\s*{'; then
-            printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive-sa.json
-          else
-            printf '%s' "$GDRIVE_SA_JSON" | base64 -d > /tmp/gdrive-sa.json
-          fi
-
-          rclone sync . gdrive:aquario-server \
-            --exclude ".git/**" \
-            --exclude ".github/**" \
-            --exclude "__pycache__/**" \
-            --exclude ".pytest_cache/**" \
-            --exclude ".ruff_cache/**" \
-            --delete-excluded
-          rm -f /tmp/gdrive-sa.json
+          rclone sync ./app gdrive:aquario-server/app --exclude "__pycache__/**"
+          rclone sync ./database gdrive:aquario-server/database
+          rclone sync ./tests gdrive:aquario-server/tests --exclude "__pycache__/**"
+          rclone sync ./.devcontainer gdrive:aquario-server/.devcontainer
+          rclone copy ./Dockerfile gdrive:aquario-server/
+          rclone copy ./docker-compose.yml gdrive:aquario-server/
+          rclone copy ./requirements.txt gdrive:aquario-server/
+          rclone copy ./.env.example gdrive:aquario-server/
