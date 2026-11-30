@@ -49,7 +49,7 @@ def test_dashboard_autenticado(mock_dash):
     assert "ultima_telemetria" in res.json()
 
 
-@patch("app.controllers.comando_controller.Esp32Service.enviar_formulario", new_callable=AsyncMock)
+@patch("app.controllers.comando_controller.Esp32Service.enviar_json", new_callable=AsyncMock)
 def test_salvar_config_nivel_remoto(mock_send):
     mock_send.return_value = (200, True, "OK")
     res = client.post(

@@ -18,24 +18,24 @@ async def atualizar_agora():
 
 @router.post("/config/tpa")
 async def salvar_config_tpa(cfg: ConfigTpaIn):
-    form_payload = {
-        "periodicidade": str(cfg.periodicidade),
-        "hora1": cfg.hora1,
-        "hora2": cfg.hora2,
-        "aq_max": str(cfg.aq_max),
-        "aq_min": str(cfg.aq_min),
-        "res_max": str(cfg.res_max),
-        "res_min": str(cfg.res_min),
-        "res_vol": str(cfg.res_vol),
-        "res_crit": str(cfg.res_crit),
-        "t_dreno": str(cfg.t_dreno),
-        "t_enche": str(cfg.t_enche),
-        "t_pausa": str(cfg.t_pausa),
-        "t_estab": str(cfg.t_estab),
-        "tol_estab": str(cfg.tol_estab),
+    json_payload = {
+        "tpa_periodicidade": cfg.periodicidade,
+        "tpa_hora1": cfg.hora1,
+        "tpa_hora2": cfg.hora2,
+        "aq_dist_max_mm": cfg.aq_max,
+        "aq_dist_min_mm": cfg.aq_min,
+        "res_dist_max_mm": cfg.res_max,
+        "res_dist_min_mm": cfg.res_min,
+        "res_volume_total_l": cfg.res_vol,
+        "res_percent_critico": cfg.res_crit,
+        "tempo_max_drenagem_seg": cfg.t_dreno,
+        "tempo_max_enchimento_seg": cfg.t_enche,
+        "tempo_pausa_pos_dreno_seg": cfg.t_pausa,
+        "tempo_estabilizacao_seg": cfg.t_estab,
+        "tolerancia_estabilizacao_mm": cfg.tol_estab,
     }
     try:
-        status_code, ok, texto = await Esp32Service.enviar_formulario("api/config_tpa", form_payload)
+        status_code, ok, texto = await Esp32Service.enviar_json("api/config_tpa", json_payload)
         if not ok:
             raise HTTPException(status_code=status_code, detail=texto)
         return {"ok": True, "resposta": texto}
@@ -47,13 +47,13 @@ async def salvar_config_tpa(cfg: ConfigTpaIn):
 
 @router.post("/config/nivel")
 async def salvar_config_nivel(cfg: ConfigNivelIn):
-    form_payload = {
-        "ativo": "1" if cfg.ativo else "0",
-        "hora": cfg.hora,
-        "tolerancia_mm": str(cfg.tolerancia_mm),
+    json_payload = {
+        "nivel_auto_ativo": cfg.ativo,
+        "nivel_hora_validacao": cfg.hora,
+        "nivel_min_toleravel_mm": cfg.tolerancia_mm,
     }
     try:
-        status_code, ok, texto = await Esp32Service.enviar_formulario("api/config_nivel", form_payload)
+        status_code, ok, texto = await Esp32Service.enviar_json("api/config_nivel", json_payload)
         if not ok:
             raise HTTPException(status_code=status_code, detail=texto)
         return {"ok": True, "resposta": texto}
@@ -71,15 +71,15 @@ async def salvar_config_temp(cfg: ConfigTempIn):
             detail="Histerese invalida: min_liga deve ser menor que min_desliga, e max_desliga menor que max_liga.",
         )
 
-    form_payload = {
-        "ativo": "1" if cfg.ativo else "0",
-        "min_liga": str(cfg.min_liga),
-        "min_desliga": str(cfg.min_desliga),
-        "max_liga": str(cfg.max_liga),
-        "max_desliga": str(cfg.max_desliga),
+    json_payload = {
+        "temp_controle_ativo": cfg.ativo,
+        "temp_min_liga": cfg.min_liga,
+        "temp_min_desliga": cfg.min_desliga,
+        "temp_max_liga": cfg.max_liga,
+        "temp_max_desliga": cfg.max_desliga,
     }
     try:
-        status_code, ok, texto = await Esp32Service.enviar_formulario("api/config_temp", form_payload)
+        status_code, ok, texto = await Esp32Service.enviar_json("api/config_temp", json_payload)
         if not ok:
             raise HTTPException(status_code=status_code, detail=texto)
         return {"ok": True, "resposta": texto}

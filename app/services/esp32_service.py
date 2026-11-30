@@ -37,8 +37,8 @@ class Esp32Service:
             return resp.status_code, resp.is_success, resp.text
 
     @staticmethod
-    async def enviar_formulario(rota: str, form_data: Dict[str, Any]) -> Tuple[int, bool, str]:
+    async def enviar_json(rota: str, json_data: Dict[str, Any]) -> Tuple[int, bool, str]:
         url = f"{settings.esp32_base_url.rstrip('/')}/{rota.lstrip('/')}"
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.post(url, data=form_data)
+            resp = await client.post(url, json=json_data)
             return resp.status_code, resp.is_success, resp.text
