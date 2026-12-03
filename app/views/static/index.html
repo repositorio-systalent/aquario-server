@@ -9,6 +9,8 @@
     .container { max-width: 980px; margin: 0 auto; }
     header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
     h1 { margin: 0; font-size: 1.4rem; color: #38bdf8; }
+    .device-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #1e293b; border: 1px solid #334155; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; }
+    .device-bar select { width: auto; min-width: 240px; font-weight: 600; }
     .tabs { display: flex; gap: 8px; border-bottom: 1px solid #334155; padding-bottom: 10px; margin-bottom: 18px; flex-wrap: wrap; }
     .tab-btn { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
     .tab-btn.active { background: #0284c7; color: #fff; border-color: #0284c7; }
@@ -26,7 +28,9 @@
     .check-row { display: flex; align-items: center; margin-top: 8px; font-weight: 600; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
     button.action { border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; color: #fff; }
+    .btn-sm { padding: 7px 12px !important; font-size: 0.82rem; }
     .btn-primary { background: #0284c7; }
+    .btn-secondary { background: #475569; }
     .btn-success { background: #059669; }
     .btn-warn { background: #d97706; }
     .btn-danger { background: #dc2626; }
@@ -43,6 +47,15 @@
     </div>
     <button class="action btn-primary" id="btnPoll" onclick="consultarEspAgora()">Consultar ESP32 Agora</button>
   </header>
+
+  <div class="device-bar">
+    <span style="font-weight:600; font-size:0.9rem;">Aquário / ESP:</span>
+    <select id="selDispositivo" onchange="trocarDispositivo()">
+      <option value="">Aguardando conexão do primeiro ESP32...</option>
+    </select>
+    <button class="action btn-secondary btn-sm" onclick="editarDispositivo()">Renomear / IP</button>
+    <span class="sub" id="lblDeviceInfo" style="margin-top:0; margin-left:auto;"></span>
+  </div>
 
   <nav class="tabs">
     <button class="tab-btn active" onclick="abrirAba('aba-monitor', this)">Monitoramento & Operação</button>
@@ -107,7 +120,7 @@
         </div>
         <div>
           <label>Aquário Cheio — Máx (mm)</label>
-          <input type="number" id="cfgAqMax" value="150" />
+          <input type="number" id="cfgAqMax" value="149" />
         </div>
         <div>
           <label>Aquário Drenado — Mín (mm)</label>
@@ -131,7 +144,7 @@
         </div>
         <div>
           <label>Tempo Máx Drenagem (s)</label>
-          <input type="number" id="cfgTDreno" value="30" />
+          <input type="number" id="cfgTDreno" value="60" />
         </div>
         <div>
           <label>Tempo Máx Enchimento (s)</label>
@@ -139,11 +152,11 @@
         </div>
         <div>
           <label>Pausa Pós-Dreno / Sifão (s)</label>
-          <input type="number" id="cfgTPausa" value="30" />
+          <input type="number" id="cfgTPausa" value="120" />
         </div>
         <div>
           <label>Estabilização Pós-Enchimento (s)</label>
-          <input type="number" id="cfgTEstab" value="20" />
+          <input type="number" id="cfgTEstab" value="10" />
         </div>
         <div>
           <label>Tolerância Estabilização (mm)</label>
@@ -161,11 +174,11 @@
       <div class="form-grid">
         <div>
           <label>Horário Diário de Validação</label>
-          <input type="time" id="cfgNivelHora" value="15:00" />
+          <input type="time" id="cfgNivelHora" value="18:00" />
         </div>
         <div>
           <label>Queda Máxima Tolerável (mm)</label>
-          <input type="number" id="cfgNivelTol" value="3" />
+          <input type="number" id="cfgNivelTol" value="2" />
         </div>
       </div>
       <div class="actions">
@@ -214,7 +227,12 @@
 </div>
 
 <script>
-let formularioPreenchido = false;
+let deviceAtual = localStorage.getItem('aquario_device_id') || '';
+let listaDispositivos = [];
+
+function queryDevice() {
+  return deviceAtual ? `?device_id=${encodeURIComponent(deviceAtual)}` : '';
+}
 
 function abrirAba(idAba, btn) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
@@ -264,14 +282,63 @@ function preencherFormulariosDoSnapshot(raw) {
   setInputSeLivre('cfgMaxDesliga', p.temp_max_desliga);
 }
 
+function atualizarSeletorDispositivos(dispositivos, selecionado) {
+  listaDispositivos = dispositivos || [];
+  const sel = document.getElementById('selDispositivo');
+  if (!listaDispositivos.length) {
+    sel.innerHTML = '<option value="">Nenhum ESP32 registrado ainda</option>';
+    document.getElementById('lblDeviceInfo').textContent = '';
+    return;
+  }
+
+  deviceAtual = selecionado || listaDispositivos[0].device_id;
+  localStorage.setItem('aquario_device_id', deviceAtual);
+
+  sel.innerHTML = listaDispositivos
+    .map(d => `<option value="${d.device_id}" ${d.device_id === deviceAtual ? 'selected' : ''}>${d.nome} (${d.device_id})</option>`)
+    .join('');
+
+  const ativo = listaDispositivos.find(d => d.device_id === deviceAtual);
+  if (ativo) {
+    document.getElementById('lblDeviceInfo').textContent = `IP LAN: ${ativo.ip_local || 'não informado'}`;
+  }
+}
+
+function trocarDispositivo() {
+  deviceAtual = document.getElementById('selDispositivo').value;
+  localStorage.setItem('aquario_device_id', deviceAtual);
+  carregarDashboard();
+}
+
+async function editarDispositivo() {
+  if (!deviceAtual) return;
+  const atual = listaDispositivos.find(d => d.device_id === deviceAtual);
+  const novoNome = prompt('Nome amigável para este aquário/ESP:', atual ? atual.nome : deviceAtual);
+  if (!novoNome) return;
+  const novoIp = prompt('IP local do ESP32 na rede LAN (opcional):', atual && atual.ip_local ? atual.ip_local : '');
+
+  const res = await fetch(`/api/dispositivos/${encodeURIComponent(deviceAtual)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nome: novoNome, ip_local: novoIp || null })
+  });
+  if (res.ok) {
+    await carregarDashboard();
+  } else {
+    alert('Erro ao atualizar dados do dispositivo.');
+  }
+}
+
 async function carregarDashboard() {
-  const res = await fetch('/api/dashboard');
+  const res = await fetch(`/api/dashboard${queryDevice()}`);
   if (!res.ok) return;
   const data = await res.json();
+
+  atualizarSeletorDispositivos(data.dispositivos, data.device_selecionado);
   const u = data.ultima_telemetria;
 
   if (u) {
-    document.getElementById('lblSync').textContent = `Último registro MySQL: ${u.data_hora_esp || u.criado_em}`;
+    document.getElementById('lblSync').textContent = `Última atualização (UPSERT MySQL): ${u.data_hora_esp || u.atualizado_em}`;
     document.getElementById('valTemp').textContent = u.temperatura != null ? `${Number(u.temperatura).toFixed(1)} °C` : '-- °C';
     document.getElementById('subTermo').textContent = `Aquecedor: ${u.aquecedor_ligado ? 'ON' : 'OFF'} | Cooler: ${u.cooler_ligado ? 'ON' : 'OFF'}`;
     document.getElementById('valAq').textContent = u.aq_dist_mm != null ? `${u.aq_dist_mm} mm` : '-- mm';
@@ -288,7 +355,7 @@ async function carregarDashboard() {
 }
 
 async function postJsonConfig(endpoint, payload) {
-  const res = await fetch(endpoint, {
+  const res = await fetch(`${endpoint}${queryDevice()}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
@@ -344,7 +411,7 @@ async function consultarEspAgora() {
   btn.disabled = true;
   btn.textContent = 'Consultando ESP32...';
   try {
-    const res = await fetch('/api/esp/poll', { method: 'POST' });
+    const res = await fetch(`/api/esp/poll${queryDevice()}`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) alert(data.detail || 'Erro ao consultar ESP32');
     await carregarDashboard();
@@ -356,7 +423,7 @@ async function consultarEspAgora() {
 
 async function enviarComando(rota, confirmacao) {
   if (!confirm(confirmacao)) return;
-  const res = await fetch(`/api/esp/comando/${rota}`, { method: 'POST' });
+  const res = await fetch(`/api/esp/comando/${rota}${queryDevice()}`, { method: 'POST' });
   const data = await res.json();
   alert(res.ok ? 'Comando executado com sucesso!' : (data.detail || 'Falha no comando'));
   setTimeout(consultarEspAgora, 1000);

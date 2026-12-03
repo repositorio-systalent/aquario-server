@@ -1,23 +1,25 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from app.core.security import exigir_autenticacao
 from app.models.schemas import ConfigNivelIn, ConfigTempIn, ConfigTpaIn
+from app.repositories.aquario_repository import AquarioRepository
 from app.services.esp32_service import Esp32Service
 
 router = APIRouter(prefix="/api/esp", tags=["Comandos ESP32"], dependencies=[Depends(exigir_autenticacao)])
 
 
 @router.post("/poll")
-async def atualizar_agora():
+async def atualizar_agora(device_id: Optional[str] = Query(default=None)):
     try:
-        status_esp = await Esp32Service.consultar_status_ao_vivo()
+        status_esp = await Esp32Service.consultar_status_ao_vivo(device_id=device_id)
         return {"ok": True, "status": status_esp}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"ESP32 indisponivel na rede local: {exc}")
 
 
 @router.post("/config/tpa")
-async def salvar_config_tpa(cfg: ConfigTpaIn):
+async def salvar_config_tpa(cfg: ConfigTpaIn, device_id: Optional[str] = Query(default=None)):
     json_payload = {
         "tpa_periodicidade": cfg.periodicidade,
         "tpa_hora1": cfg.hora1,
@@ -35,9 +37,11 @@ async def salvar_config_tpa(cfg: ConfigTpaIn):
         "tolerancia_estabilizacao_mm": cfg.tol_estab,
     }
     try:
-        status_code, ok, texto = await Esp32Service.enviar_json("api/config_tpa", json_payload)
+        status_code, ok, texto = await Esp32Service.enviar_json("api/config_tpa", json_payload, device_id=device_id)
         if not ok:
             raise HTTPException(status_code=status_code, detail=texto)
+        if device_id:
+            AquarioRepository.inserir_evento(device_id, "CONFIG", "", "Parametros de TPA atualizados via painel")
         return {"ok": True, "resposta": texto}
     except HTTPException:
         raise
@@ -46,16 +50,23 @@ async def salvar_config_tpa(cfg: ConfigTpaIn):
 
 
 @router.post("/config/nivel")
-async def salvar_config_nivel(cfg: ConfigNivelIn):
+async def salvar_config_nivel(cfg: ConfigNivelIn, device_id: Optional[str] = Query(default=None)):
     json_payload = {
         "nivel_auto_ativo": cfg.ativo,
         "nivel_hora_validacao": cfg.hora,
         "nivel_min_toleravel_mm": cfg.tolerancia_mm,
     }
     try:
-        status_code, ok, texto = await Esp32Service.enviar_json("api/config_nivel", json_payload)
+        status_code, ok, texto = await Esp32Service.enviar_json("api/config_nivel", json_payload, device_id=device_id)
         if not ok:
             raise HTTPException(status_code=status_code, detail=texto)
+        if device_id:
+            AquarioRepository.inserir_evento(
+                device_id,
+                "NIVEL",
+                "",
+                f"Ajuste de nivel salvo: ativo={cfg.ativo}, hora={cfg.hora}, tolerancia={cfg.tolerancia_mm}mm",
+            )
         return {"ok": True, "resposta": texto}
     except HTTPException:
         raise
@@ -64,7 +75,7 @@ async def salvar_config_nivel(cfg: ConfigNivelIn):
 
 
 @router.post("/config/temp")
-async def salvar_config_temp(cfg: ConfigTempIn):
+async def salvar_config_temp(cfg: ConfigTempIn, device_id: Optional[str] = Query(default=None)):
     if cfg.min_liga >= cfg.min_desliga or cfg.max_desliga >= cfg.max_liga:
         raise HTTPException(
             status_code=400,
@@ -79,9 +90,16 @@ async def salvar_config_temp(cfg: ConfigTempIn):
         "temp_max_desliga": cfg.max_desliga,
     }
     try:
-        status_code, ok, texto = await Esp32Service.enviar_json("api/config_temp", json_payload)
+        status_code, ok, texto = await Esp32Service.enviar_json("api/config_temp", json_payload, device_id=device_id)
         if not ok:
             raise HTTPException(status_code=status_code, detail=texto)
+        if device_id:
+            AquarioRepository.inserir_evento(
+                device_id,
+                "CONFIG",
+                "",
+                f"Ajuste termico salvo: aquec {cfg.min_liga}-{cfg.min_desliga}C | cooler {cfg.max_desliga}-{cfg.max_liga}C",
+            )
         return {"ok": True, "resposta": texto}
     except HTTPException:
         raise
@@ -90,14 +108,17 @@ async def salvar_config_temp(cfg: ConfigTempIn):
 
 
 @router.post("/comando/{rota:path}")
-async def proxy_comando(rota: str, request: Request):
+async def proxy_comando(rota: str, request: Request, device_id: Optional[str] = Query(default=None)):
     body = await request.body()
     content_type = request.headers.get("content-type")
+    params = dict(request.query_params)
+    params.pop("device_id", None)
     try:
         status_code, ok, texto = await Esp32Service.enviar_comando(
             rota=rota,
+            device_id=device_id,
             body=body,
-            query_params=dict(request.query_params),
+            query_params=params,
             content_type=content_type,
         )
         return JSONResponse(status_code=status_code, content={"ok": ok, "resposta": texto})

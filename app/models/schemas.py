@@ -5,6 +5,9 @@ from pydantic import BaseModel, ConfigDict, Field
 class TelemetriaIn(BaseModel):
     model_config = ConfigDict(extra="allow")
 
+    device_id: str = "ESP32-PADRAO"
+    device_nome: Optional[str] = None
+    ip_local: Optional[str] = None
     data_hora: Optional[str] = None
     temperatura: Optional[float] = None
     aquecedor_ligado: Optional[bool] = False
@@ -19,9 +22,15 @@ class TelemetriaIn(BaseModel):
 
 
 class EventoIn(BaseModel):
+    device_id: str = "ESP32-PADRAO"
     tipo: str = "ALERTA"
     data_hora: str = ""
     detalhe: str = ""
+
+
+class DispositivoUpdateIn(BaseModel):
+    nome: str = Field(min_length=2, max_length=100)
+    ip_local: Optional[str] = Field(default=None, max_length=45)
 
 
 class ConfigTpaIn(BaseModel):
