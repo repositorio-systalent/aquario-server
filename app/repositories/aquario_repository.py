@@ -148,7 +148,68 @@ class AquarioRepository:
             conn.close()
 
     @staticmethod
-    def obter_resumo_dashboard(device_id: Optional[str] = None) -> Dict[str, Any]:
+    def sincronizar_logs_lote(device_id: str, linhas_tpa: List[str], linhas_erros: List[str]) -> Dict[str, int]:
+        dev_id = (device_id or "ESP32-PADRAO").strip()
+        AquarioRepository.registrar_ou_atualizar_dispositivo(device_id=dev_id)
+        inseridos_tpa = 0
+        inseridos_err = 0
+
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT detalhe FROM historico_tpa WHERE device_id = %s", (dev_id,))
+            existentes_tpa = {row[0] for row in cur.fetchall()}
+
+            for linha in linhas_tpa:
+                txt = linha.strip()
+                if not txt or "Nenhum registro" in txt or "Arquivo vazio" in txt or txt in existentes_tpa:
+                    continue
+                data_esp = txt[:19] if len(txt) >= 19 else ""
+                cur.execute(
+                    "INSERT INTO historico_tpa (device_id, data_hora_esp, detalhe) VALUES (%s, %s, %s)",
+                    (dev_id, data_esp, txt[:255]),
+                )
+                existentes_tpa.add(txt)
+                inseridos_tpa += 1
+
+            cur.execute("SELECT data_hora_esp, detalhe FROM eventos_alertas WHERE device_id = %s", (dev_id,))
+            rows_err = cur.fetchall()
+            existentes_err = {f"[{r[0]}] {r[1]}" if r[0] else r[1] for r in rows_err}
+            detalhes_err_puros = {r[1] for r in rows_err}
+
+            for linha in linhas_erros:
+                txt = linha.strip()
+                if not txt or "Nenhum registro" in txt or "Arquivo vazio" in txt:
+                    continue
+                if txt in existentes_err or txt in detalhes_err_puros:
+                    continue
+                data_esp = ""
+                detalhe = txt
+                if txt.startswith("[") and "]" in txt:
+                    idx = txt.find("]")
+                    data_esp = txt[1:idx].strip()[:32]
+                    detalhe = txt[idx + 1 :].strip()
+                if detalhe in detalhes_err_puros:
+                    continue
+                cur.execute(
+                    "INSERT INTO eventos_alertas (device_id, tipo, data_hora_esp, detalhe) VALUES (%s, %s, %s, %s)",
+                    (dev_id, "ALERTA", data_esp, detalhe[:255]),
+                )
+                existentes_err.add(txt)
+                detalhes_err_puros.add(detalhe)
+                inseridos_err += 1
+
+            conn.commit()
+            return {"tpas_importadas": inseridos_tpa, "alertas_importados": inseridos_err}
+        finally:
+            conn.close()
+
+    @staticmethod
+    def obter_resumo_dashboard(
+        device_id: Optional[str] = None,
+        data_inicio: Optional[str] = None,
+        data_fim: Optional[str] = None,
+    ) -> Dict[str, Any]:
         dispositivos = AquarioRepository.listar_dispositivos()
         if not dispositivos:
             return {
@@ -168,15 +229,28 @@ class AquarioRepository:
             cur.execute("SELECT * FROM telemetria WHERE device_id = %s LIMIT 1", (selecionado,))
             ultima = cur.fetchone()
 
+            filtro_sql = ""
+            params_tpa: List[Any] = [selecionado]
+            params_err: List[Any] = [selecionado]
+
+            if data_inicio:
+                filtro_sql += " AND DATE(COALESCE(STR_TO_DATE(SUBSTRING(data_hora_esp, 1, 10), '%d/%m/%Y'), criado_em)) >= %s"
+                params_tpa.append(data_inicio)
+                params_err.append(data_inicio)
+            if data_fim:
+                filtro_sql += " AND DATE(COALESCE(STR_TO_DATE(SUBSTRING(data_hora_esp, 1, 10), '%d/%m/%Y'), criado_em)) <= %s"
+                params_tpa.append(data_fim)
+                params_err.append(data_fim)
+
             cur.execute(
-                "SELECT id, criado_em, data_hora_esp, detalhe FROM historico_tpa WHERE device_id = %s ORDER BY id DESC LIMIT 30",
-                (selecionado,),
+                f"SELECT id, criado_em, data_hora_esp, detalhe FROM historico_tpa WHERE device_id = %s{filtro_sql} ORDER BY id DESC LIMIT 100",
+                tuple(params_tpa),
             )
             tpas = cur.fetchall()
 
             cur.execute(
-                "SELECT id, criado_em, tipo, data_hora_esp, detalhe FROM eventos_alertas WHERE device_id = %s ORDER BY id DESC LIMIT 50",
-                (selecionado,),
+                f"SELECT id, criado_em, tipo, data_hora_esp, detalhe FROM eventos_alertas WHERE device_id = %s{filtro_sql} ORDER BY id DESC LIMIT 100",
+                tuple(params_err),
             )
             alertas = cur.fetchall()
 

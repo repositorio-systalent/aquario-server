@@ -1,4 +1,5 @@
 from typing import Optional
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from app.core.security import exigir_autenticacao
@@ -16,6 +17,30 @@ async def atualizar_agora(device_id: Optional[str] = Query(default=None)):
         return {"ok": True, "status": status_esp}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"ESP32 indisponivel na rede local: {exc}")
+
+
+@router.post("/sync-logs")
+async def sincronizar_logs_sd(device_id: Optional[str] = Query(default=None)):
+    dev_id = device_id
+    if not dev_id:
+        disps = AquarioRepository.listar_dispositivos()
+        if not disps:
+            raise HTTPException(status_code=404, detail="Nenhum dispositivo registrado")
+        dev_id = disps[0]["device_id"]
+
+    base = Esp32Service._resolver_base_url(dev_id)
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(f"{base}/api/logs")
+            resp.raise_for_status()
+            dados = resp.json()
+
+        linhas_tpa = (dados.get("tpa_log") or "").splitlines()
+        linhas_err = (dados.get("err_log") or "").splitlines()
+        resumo = AquarioRepository.sincronizar_logs_lote(dev_id, linhas_tpa, linhas_err)
+        return {"ok": True, **resumo}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao importar logs do SD do ESP32: {exc}")
 
 
 @router.post("/config/tpa")

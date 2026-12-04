@@ -16,8 +16,16 @@ def pagina_principal():
 
 
 @router.get("/api/dashboard")
-def dados_dashboard(device_id: Optional[str] = Query(default=None)):
-    return AquarioRepository.obter_resumo_dashboard(device_id=device_id)
+def dados_dashboard(
+    device_id: Optional[str] = Query(default=None),
+    data_inicio: Optional[str] = Query(default=None),
+    data_fim: Optional[str] = Query(default=None),
+):
+    return AquarioRepository.obter_resumo_dashboard(
+        device_id=device_id,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+    )
 
 
 @router.put("/api/dispositivos/{device_id}")
