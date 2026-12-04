@@ -62,6 +62,84 @@ class AquarioRepository:
             conn.close()
 
     @staticmethod
+    def excluir_dispositivo(device_id: str) -> bool:
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            # Exclui explicitamente registros dependentes e o dispositivo (garante limpeza mesmo sem CASCADE no schema legado)
+            cur.execute("DELETE FROM backup_configuracoes_esp WHERE device_id = %s", (device_id,))
+            cur.execute("DELETE FROM telemetria WHERE device_id = %s", (device_id,))
+            cur.execute("DELETE FROM historico_tpa WHERE device_id = %s", (device_id,))
+            cur.execute("DELETE FROM eventos_alertas WHERE device_id = %s", (device_id,))
+            cur.execute("DELETE FROM dispositivos_esp WHERE device_id = %s", (device_id,))
+            apagados = cur.rowcount
+            conn.commit()
+            return apagados > 0
+        finally:
+            conn.close()
+
+    @staticmethod
+    def upsert_backup_configuracao(device_id: str, config_json: Dict[str, Any], ip_origem: Optional[str] = None) -> None:
+        dev_id = device_id.strip()
+        AquarioRepository.registrar_ou_atualizar_dispositivo(
+            device_id=dev_id,
+            nome=config_json.get("device_nome"),
+            ip_local=ip_origem,
+        )
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS backup_configuracoes_esp (
+                    device_id VARCHAR(64) PRIMARY KEY,
+                    config_json JSON NOT NULL,
+                    atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    CONSTRAINT fk_backup_device FOREIGN KEY (device_id) REFERENCES dispositivos_esp(device_id) ON DELETE CASCADE
+                )
+                """
+            )
+            payload_str = json.dumps(config_json, ensure_ascii=False)
+            cur.execute(
+                """
+                INSERT INTO backup_configuracoes_esp (device_id, config_json)
+                VALUES (%s, %s)
+                ON DUPLICATE KEY UPDATE
+                    config_json = VALUES(config_json),
+                    atualizado_em = CURRENT_TIMESTAMP
+                """,
+                (dev_id, payload_str),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def obter_backup_configuracao(device_id: str) -> Optional[Dict[str, Any]]:
+        conn = get_connection()
+        try:
+            cur = conn.cursor(dictionary=True)
+            cur.execute(
+                "SELECT device_id, config_json, atualizado_em FROM backup_configuracoes_esp WHERE device_id = %s",
+                (device_id.strip(),),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            cfg = row["config_json"]
+            if isinstance(cfg, str):
+                cfg = json.loads(cfg)
+            return {
+                "device_id": row["device_id"],
+                "config_json": cfg,
+                "atualizado_em": row["atualizado_em"],
+            }
+        except Exception:
+            return None
+        finally:
+            conn.close()
+
+    @staticmethod
     def upsert_telemetria(payload: Dict[str, Any], ip_origem: Optional[str] = None) -> None:
         device_id = (payload.get("device_id") or "ESP32-PADRAO").strip()
         ip_esp = payload.get("ip_local") or ip_origem
@@ -133,7 +211,8 @@ class AquarioRepository:
         conn = get_connection()
         try:
             cur = conn.cursor()
-            if tipo.upper() == "TPA":
+            tipo_up = tipo.upper()
+            if tipo_up in ("TPA", "EXECUCAO"):
                 cur.execute(
                     "INSERT INTO historico_tpa (device_id, data_hora_esp, detalhe) VALUES (%s, %s, %s)",
                     (dev_id, data_hora, detalhe),
@@ -141,7 +220,7 @@ class AquarioRepository:
             else:
                 cur.execute(
                     "INSERT INTO eventos_alertas (device_id, tipo, data_hora_esp, detalhe) VALUES (%s, %s, %s, %s)",
-                    (dev_id, tipo.upper(), data_hora, detalhe),
+                    (dev_id, tipo_up, data_hora, detalhe),
                 )
             conn.commit()
         finally:
@@ -218,6 +297,7 @@ class AquarioRepository:
                 "ultima_telemetria": None,
                 "historico_tpa": [],
                 "eventos_alertas": [],
+                "backup_config": None,
             }
 
         ids_validos = {d["device_id"] for d in dispositivos}
@@ -254,12 +334,15 @@ class AquarioRepository:
             )
             alertas = cur.fetchall()
 
+            backup_info = AquarioRepository.obter_backup_configuracao(selecionado)
+
             return {
                 "dispositivos": dispositivos,
                 "device_selecionado": selecionado,
                 "ultima_telemetria": ultima,
                 "historico_tpa": tpas,
                 "eventos_alertas": alertas,
+                "backup_config": backup_info,
             }
         finally:
             conn.close()

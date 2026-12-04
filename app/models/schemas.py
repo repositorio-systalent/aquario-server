@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -26,6 +26,11 @@ class EventoIn(BaseModel):
     tipo: str = "ALERTA"
     data_hora: str = ""
     detalhe: str = ""
+
+
+class BackupConfigIn(BaseModel):
+    device_id: str = Field(min_length=2, max_length=64)
+    config_json: Dict[str, Any]
 
 
 class DispositivoUpdateIn(BaseModel):

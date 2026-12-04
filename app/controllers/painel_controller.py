@@ -34,3 +34,10 @@ def atualizar_dispositivo(device_id: str, dados: DispositivoUpdateIn):
         raise HTTPException(status_code=404, detail="Dispositivo nao encontrado")
     AquarioRepository.atualizar_dispositivo(device_id, dados.nome, dados.ip_local)
     return {"ok": True}
+
+
+@router.delete("/api/dispositivos/{device_id}")
+def excluir_dispositivo(device_id: str):
+    if not AquarioRepository.excluir_dispositivo(device_id):
+        raise HTTPException(status_code=404, detail="Dispositivo nao encontrado")
+    return {"ok": True}

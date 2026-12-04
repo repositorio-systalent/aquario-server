@@ -62,8 +62,9 @@
     <button class="action btn-primary" id="btnPoll" onclick="consultarEspAgora()">Consultar ESP32 Agora</button>
   </header>
 
+  <!-- Regra 3: Dispositivo IoT: -->
   <div class="device-bar">
-    <span style="font-weight:600; font-size:0.9rem;">Aquário / ESP:</span>
+    <span style="font-weight:600; font-size:0.9rem;">Dispositivo IoT:</span>
     <select id="selDispositivo" onchange="trocarDispositivo()">
       <option value="">Aguardando conexão do primeiro ESP32...</option>
     </select>
@@ -162,7 +163,7 @@
         </div>
         <div>
           <label>Tempo Máx Enchimento (s)</label>
-          <input type="number" id="cfgTEnche" value="150" />
+          <input type="number" id="cfgTEnche" value="95" />
         </div>
         <div>
           <label>Pausa Pós-Dreno / Sifão (s)</label>
@@ -225,9 +226,18 @@
         <button class="action btn-primary" onclick="salvarConfigTemp()">Salvar Ajustes Térmicos no ESP32</button>
       </div>
     </div>
+
+    <!-- Regra 2 & Regra 5: Backup Centralizado e Exclusão de Dispositivo IoT -->
+    <div class="card" style="border-color:#7f1d1d;">
+      <h3>4. Backup &amp; Gerenciamento do Dispositivo IoT</h3>
+      <div class="sub" id="lblBackupStatus">Status do Backup Diário (00:00h): Verificando...</div>
+      <div class="actions">
+        <button class="action btn-danger" onclick="excluirDispositivoAtual()">Excluir Dispositivo IoT e Todos os Seus Registros</button>
+      </div>
+    </div>
   </section>
 
-  <!-- ABA 3: LOGS COM FILTRO POR DATA E SINCRONIZAÇÃO SD -->
+  <!-- ABA 3: LOGS (Regra 1: Históricos Execução) -->
   <section id="aba-logs" class="tab-panel">
     <div class="card">
       <h3>Filtro de Período &amp; Sincronização</h3>
@@ -246,7 +256,7 @@
     </div>
 
     <div class="card">
-      <h3>Histórico de TPAs (MySQL)</h3>
+      <h3>Históricos Execução (MySQL)</h3>
       <div class="log-box" id="boxTpa">Sem registros.</div>
     </div>
     <div class="card">
@@ -340,7 +350,9 @@ function atualizarSeletorDispositivos(dispositivos, selecionado) {
   listaDispositivos = dispositivos || [];
   const sel = document.getElementById('selDispositivo');
   if (!listaDispositivos.length) {
-    sel.innerHTML = '<option value="">Nenhum ESP32 registrado ainda</option>';
+    deviceAtual = '';
+    localStorage.removeItem('aquario_device_id');
+    sel.innerHTML = '<option value="">Nenhum dispositivo IoT registrado ainda</option>';
     document.getElementById('lblDeviceInfo').textContent = '';
     return;
   }
@@ -367,7 +379,7 @@ function trocarDispositivo() {
 async function editarDispositivo() {
   if (!deviceAtual) return;
   const atual = listaDispositivos.find(d => d.device_id === deviceAtual);
-  const novoNome = prompt('Nome amigável para este aquário/ESP:', atual ? atual.nome : deviceAtual);
+  const novoNome = prompt('Nome amigável para este Dispositivo IoT:', atual ? atual.nome : deviceAtual);
   if (!novoNome) return;
   const novoIp = prompt('IP local do ESP32 na rede LAN (opcional):', atual && atual.ip_local ? atual.ip_local : '');
 
@@ -383,6 +395,36 @@ async function editarDispositivo() {
     } else {
       alert('Erro ao atualizar dados do dispositivo.');
     }
+  } finally {
+    esconderBusy();
+  }
+}
+
+async function excluirDispositivoAtual() {
+  if (!deviceAtual) {
+    alert('Nenhum dispositivo selecionado.');
+    return;
+  }
+  const atual = listaDispositivos.find(d => d.device_id === deviceAtual);
+  const nomeDisp = atual ? `${atual.nome} (${deviceAtual})` : deviceAtual;
+  if (!confirm(`ATENÇÃO: Deseja excluir permanentemente o dispositivo "${nomeDisp}" e TODOS os seus registros (telemetria, históricos, alertas e backup)?`)) {
+    return;
+  }
+
+  mostrarBusy('Excluindo dispositivo IoT e todos os registros associados...');
+  try {
+    const res = await fetch(`/api/dispositivos/${encodeURIComponent(deviceAtual)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.detail || 'Erro ao excluir dispositivo.');
+      return;
+    }
+    deviceAtual = '';
+    localStorage.removeItem('aquario_device_id');
+    alert('Dispositivo IoT e todos os seus registros foram excluídos com sucesso.');
+    await carregarDashboard();
   } finally {
     esconderBusy();
   }
@@ -407,6 +449,20 @@ async function carregarDashboard() {
     document.getElementById('valProxTpa').textContent = u.proxima_tpa || '--';
     document.getElementById('subUltTpa').textContent = `Última: ${u.ultima_tpa || '--'}`;
     preencherFormulariosDoSnapshot(u.payload_json);
+  } else {
+    document.getElementById('lblSync').textContent = 'Aguardando telemetria...';
+    document.getElementById('valTemp').textContent = '-- °C';
+    document.getElementById('valAq').textContent = '-- mm';
+    document.getElementById('valRes').textContent = '-- %';
+    document.getElementById('valProxTpa').textContent = '--';
+  }
+
+  const bkp = data.backup_config;
+  const lblBkp = document.getElementById('lblBackupStatus');
+  if (lblBkp) {
+    lblBkp.textContent = bkp
+      ? `Último backup centralizado recebido em: ${bkp.atualizado_em}`
+      : 'Nenhum backup centralizado recebido ainda (envio automático diário às 00:00h).';
   }
 
   document.getElementById('boxTpa').innerHTML = (data.historico_tpa || []).map(r => `<div>${r.detalhe}</div>`).join('') || 'Sem registros no período.';
@@ -414,7 +470,7 @@ async function carregarDashboard() {
 }
 
 async function sincronizarLogsSd() {
-  mostrarBusy('Importando histórico de TPA e alertas do cartão SD do ESP32...');
+  mostrarBusy('Importando históricos de execução e alertas do cartão SD do ESP32...');
   try {
     const res = await fetch(`/api/esp/sync-logs${queryDevice(false)}`, { method: 'POST' });
     const data = await res.json();
@@ -422,7 +478,7 @@ async function sincronizarLogsSd() {
       alert(data.detail || 'Erro ao importar logs do ESP32');
       return;
     }
-    alert(`Sincronização concluída! TPAs importadas: ${data.tpas_importadas} | Alertas importados: ${data.alertas_importados}`);
+    alert(`Sincronização concluída! Execuções importadas: ${data.tpas_importadas} | Alertas importados: ${data.alertas_importados}`);
     await carregarDashboard();
   } finally {
     esconderBusy();
@@ -442,7 +498,7 @@ async function postJsonConfig(endpoint, payload, msgEspera) {
       alert(`Erro: ${data.detail || JSON.stringify(data)}`);
       return;
     }
-    alert('Configuração salva e aplicada no ESP32!');
+    alert('Configuração salva no Cartão SD e aplicada no ESP32!');
     await consultarEspAgora(true);
   } finally {
     esconderBusy();
@@ -465,7 +521,7 @@ async function salvarConfigTpa() {
     t_pausa: Number(document.getElementById('cfgTPausa').value),
     t_estab: Number(document.getElementById('cfgTEstab').value),
     tol_estab: Number(document.getElementById('cfgTolEstab').value)
-  }, 'Salvando parâmetros de TPA no ESP32...');
+  }, 'Salvando parâmetros de TPA no Cartão SD do ESP32...');
 }
 
 async function salvarConfigNivel() {
@@ -473,7 +529,7 @@ async function salvarConfigNivel() {
     ativo: document.getElementById('cfgNivelAtivo').checked,
     hora: document.getElementById('cfgNivelHora').value,
     tolerancia_mm: Number(document.getElementById('cfgNivelTol').value)
-  }, 'Salvando ajustes de nível no ESP32...');
+  }, 'Salvando ajustes de nível no Cartão SD do ESP32...');
 }
 
 async function salvarConfigTemp() {
@@ -483,7 +539,7 @@ async function salvarConfigTemp() {
     min_desliga: Number(document.getElementById('cfgMinDesliga').value),
     max_liga: Number(document.getElementById('cfgMaxLiga').value),
     max_desliga: Number(document.getElementById('cfgMaxDesliga').value)
-  }, 'Salvando ajustes térmicos no ESP32...');
+  }, 'Salvando ajustes térmicos no Cartão SD do ESP32...');
 }
 
 async function consultarEspAgora(silencioso = false) {

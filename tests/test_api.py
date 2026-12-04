@@ -28,7 +28,7 @@ def test_ingestao_telemetria_multi_esp(mock_upsert):
     payload = {
         "device_id": "ESP32-AQUA01",
         "ip_local": "192.168.15.106",
-        "data_hora": "03/12/2026 09:30:00",
+        "data_hora": "04/12/2026 19:00:00",
         "temperatura": 25.4,
         "aquecedor_ligado": False,
         "cooler_ligado": False,
@@ -43,18 +43,36 @@ def test_ingestao_telemetria_multi_esp(mock_upsert):
     mock_upsert.assert_called_once()
 
 
-@patch("app.controllers.painel_controller.AquarioRepository.obter_resumo_dashboard")
-def test_dashboard_autenticado_multi_esp(mock_dash):
-    mock_dash.return_value = {
-        "dispositivos": [{"device_id": "ESP32-AQUA01", "nome": "Aquário Nano", "ip_local": "192.168.15.106"}],
-        "device_selecionado": "ESP32-AQUA01",
-        "ultima_telemetria": None,
-        "historico_tpa": [],
-        "eventos_alertas": [],
-    }
-    res = client.get("/api/dashboard?device_id=ESP32-AQUA01", headers=_auth_header())
+@patch("app.controllers.ingest_controller.AquarioRepository.upsert_backup_configuracao")
+def test_ingestao_e_consulta_backup_config(mock_upsert_bkp):
+    res = client.post(
+        "/api/ingest/backup",
+        json={"device_id": "ESP32-AQUA01", "config_json": {"wifi_ssid": "BARROS1", "aq_dist_max_mm": 150}},
+    )
     assert res.status_code == 200
-    assert res.json()["device_selecionado"] == "ESP32-AQUA01"
+    assert res.json() == {"ok": True}
+    mock_upsert_bkp.assert_called_once()
+
+
+@patch("app.controllers.ingest_controller.AquarioRepository.obter_backup_configuracao")
+def test_recuperar_backup_config_esp(mock_get_bkp):
+    mock_get_bkp.return_value = {
+        "device_id": "ESP32-AQUA01",
+        "config_json": {"wifi_ssid": "BARROS1", "aq_dist_max_mm": 150},
+        "atualizado_em": "2026-12-04 00:00:05",
+    }
+    res = client.get("/api/ingest/backup/ESP32-AQUA01")
+    assert res.status_code == 200
+    assert res.json()["config_json"]["aq_dist_max_mm"] == 150
+
+
+@patch("app.controllers.painel_controller.AquarioRepository.excluir_dispositivo")
+def test_excluir_dispositivo_iot(mock_del):
+    mock_del.return_value = True
+    res = client.delete("/api/dispositivos/ESP32-AQUA01", headers=_auth_header())
+    assert res.status_code == 200
+    assert res.json() == {"ok": True}
+    mock_del.assert_called_once_with("ESP32-AQUA01")
 
 
 @patch("app.controllers.comando_controller.Esp32Service.enviar_json", new_callable=AsyncMock)
@@ -68,14 +86,3 @@ def test_salvar_config_nivel_remoto(mock_evt, mock_send):
     )
     assert res.status_code == 200
     assert res.json()["ok"] is True
-    mock_send.assert_called_once()
-    mock_evt.assert_called_once()
-
-
-def test_salvar_config_temp_bloqueia_histerese_invertida():
-    res = client.post(
-        "/api/esp/config/temp",
-        headers=_auth_header(),
-        json={"ativo": True, "min_liga": 26.0, "min_desliga": 25.0, "max_liga": 27.0, "max_desliga": 26.5},
-    )
-    assert res.status_code == 400

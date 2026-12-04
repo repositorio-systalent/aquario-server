@@ -50,3 +50,10 @@ CREATE TABLE IF NOT EXISTS eventos_alertas (
     INDEX idx_eventos_device_criado (device_id, criado_em),
     CONSTRAINT fk_eventos_device FOREIGN KEY (device_id) REFERENCES dispositivos_esp(device_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS backup_configuracoes_esp (
+    device_id VARCHAR(64) PRIMARY KEY,
+    config_json JSON NOT NULL,
+    atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_backup_device FOREIGN KEY (device_id) REFERENCES dispositivos_esp(device_id) ON DELETE CASCADE
+);
